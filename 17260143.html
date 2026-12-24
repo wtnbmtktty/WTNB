@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>3Dちんちろ対決</title>
+<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+
+<style>
+body {
+  margin: 0;
+  font-family: sans-serif;
+}
+
+#game {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 90%;
+  max-width: 500px;
+  background: white;
+  padding: 12px;
+  border-radius: 12px;
+  text-align: center;
+  z-index: 10;
+  box-shadow: 0 2px 8px #888;
+}
+
+#status {
+  font-size: 18px;
+  font-weight: bold;
+  margin: 8px;
+}
+
+#result {
+  font-size: 16px;
+  margin: 8px;
+}
+
+#score {
+  font-size: 14px;
+  color: #444;
+}
+
+button {
+  padding: 10px 25px;
+  border: none;
+  border-radius: 8px;
+  background: #3578c8;
+  color: white;
+  font-size: 16px;
+  cursor: pointer;
+  margin: 5px;
+}
+
+button:disabled {
+  background: gray;
+}
+</style>
+</head>
+
+<body>
+
+<div id="game">
+  <h2>🎲 ちんちろ対決 🎲</h2>
+
+  <div id="status">あなたの番です！</div>
+
+  <div id="result">
+    サイコロをクリックして振ろう！
+  </div>
+
+  <div id="score">
+    あなた 0勝　-　CPU 0勝
+  </div>
+
+  <button id="rollButton" onclick="rollPlayer()">
+    サイコロを振る
+  </button>
+
+  <button id="nextButton" onclick="nextGame()" style="display:none">
+    次の勝負
+  </button>
+</div>
+
+<a-scene background="color: #eeeeee">
+
+  <!-- 床 -->
+  <a-plane position="0 -0.05 -3"
+    rotation="-90 0 0"
+    width="10" height="10"
+    color="#bbbbbb">
+  </a-plane>
+
+  <!-- お椀 -->
+  <a-sphere position="0 1.35 -3"
+    scale="1.7 1.25 1.7"
+    geometry="primitive: sphere; thetaStart: 90; thetaLength: 90"
+    material="color: #a0522d; side: double">
+  </a-sphere>
+
+  <!-- お椀のふち -->
+  <a-torus position="0 1.35 -3"
+    rotation="90 0 0"
+    radius="1.7"
+    radius-tubular="0.06"
+    color="#63300e">
+  </a-torus>
+
+  <!-- サイコロ -->
+  <a-entity class="dice" position="-0.9 0.85 -3">
+    <a-box class="die"
+      width="0.7" height="0.7" depth="0.7"
+      color="white">
+    </a-box>
+  </a-entity>
+
+  <a-entity class="dice" position="0 0.85 -3">
+    <a-box class="die"
+      width="0.7" height="0.7" depth="0.7"
+      color="white">
+    </a-box>
+  </a-entity>
+
+  <a-entity class="dice" position="0.9 0.85 -3">
+    <a-box class="die"
+      width="0.7" height="0.7" depth="0.7"
+      color="white">
+    </a-box>
+  </a-entity>
+
+  <!-- カメラ -->
+  <a-camera position="0 4.5 4.5" rotation="-40 0 0">
+     <a-cursor raycaster="objects: .die"></a-cursor>
+  </a-camera>
+
+  <!-- 3D空間の文字 -->
+  <a-text
+   id="gameText"
+   value="あなたのターン！"
+   position="0 3.5 -2"
+   align="center"
+   color="#000000"
+   width="5"
+   side="double">
+  </a-text>
+
+  <a-text
+   id="resultText"
+   value="サイコロを振ろう！"
+   position="0 3.1 -2"
+   align="center"
+   color="#000000"
+   width="5"
+   side="double">
+  </a-text>
+
+  <!-- 光 -->
+  <a-light type="ambient" intensity="1"></a-light>
+  <a-light type="directional"
+    position="2 5 3" intensity="1.5">
+  </a-light>
+
+</a-scene>
+
+<script>
+
+// サイコロの目
+const patterns = {
+  1: [[0,0]],
+  2: [[-1,-1],[1,1]],
+  3: [[-1,-1],[0,0],[1,1]],
+  4: [[-1,-1],[-1,1],[1,-1],[1,1]],
+  5: [[-1,-1],[-1,1],[0,0],[1,-1],[1,1]],
+  6: [[-1,-1],[-1,0],[-1,1],[1,-1],[1,0],[1,1]]
+};
+
+// 6面の点の位置
+const faces = [
+  {n:1, p:[0,0.355,0], u:[1,0,0], v:[0,0,1]},
+  {n:6, p:[0,-0.355,0], u:[1,0,0], v:[0,0,-1]},
+  {n:2, p:[0,0,0.355], u:[1,0,0], v:[0,1,0]},
+  {n:5, p:[0,0,-0.355], u:[-1,0,0], v:[0,1,0]},
+  {n:3, p:[0.355,0,0], u:[0,0,-1], v:[0,1,0]},
+  {n:4, p:[-0.355,0,0], u:[0,0,1], v:[0,1,0]}
+];
+
+const dice = document.querySelectorAll(".dice");
+
+// サイコロに目を付ける
+dice.forEach(die => {
+  faces.forEach(face => {
+    patterns[face.n].forEach(dot => {
+      const pip = document.createElement("a-sphere");
+
+      const x = face.p[0] +
+        face.u[0] * dot[0] * 0.12 +
+        face.v[0] * dot[1] * 0.12;
+
+      const y = face.p[1] +
+        face.u[1] * dot[0] * 0.12 +
+        face.v[1] * dot[1] * 0.12;
+
+      const z = face.p[2] +
+        face.u[2] * dot[0] * 0.12 +
+        face.v[2] * dot[1] * 0.12;
+
+      pip.setAttribute("position", `${x} ${y} ${z}`);
+      pip.setAttribute("radius", "0.045");
+      pip.setAttribute("color", "black");
+
+      die.appendChild(pip);
+    });
+  });
+});
+
+// ゲームの状態
+let playerWins = 0;
+let cpuWins = 0;
+
+let playerTry = 0;
+let cpuTry = 0;
+
+let playerHand = null;
+let cpuHand = null;
+
+let phase = "player";
+let rolling = false;
+
+const status = document.getElementById("status");
+const result = document.getElementById("result");
+const score = document.getElementById("score");
+const rollButton = document.getElementById("rollButton");
+const nextButton = document.getElementById("nextButton");
+
+// 出目をランダムに決める
+function randomDice() {
+  return [
+    Math.floor(Math.random() * 6) + 1,
+    Math.floor(Math.random() * 6) + 1,
+    Math.floor(Math.random() * 6) + 1
+  ];
+}
+
+// 役を判定する
+function judge(values) {
+  const sorted = [...values].sort((a,b) => a-b);
+
+  const [a,b,c] = sorted;
+
+  // ピンゾロ
+  if (a === 1 && b === 1 && c === 1) {
+    return {name:"ピンゾロ", rank:100};
+  }
+
+  // シゴロ
+  if (a === 4 && b === 5 && c === 6) {
+    return {name:"シゴロ", rank:90};
+  }
+
+  // ゾロ目
+  if (a === b && b === c) {
+    return {name:a + "のゾロ目", rank:80 + a};
+  }
+
+  // ヒフミ
+  if (a === 1 && b === 2 && c === 3) {
+    return {name:"ヒフミ", rank:0};
+  }
+
+  // 通常の目
+  if (a === b) {
+    return {name:c + "の目", rank:30 + c};
+  }
+
+  if (b === c) {
+    return {name:a + "の目", rank:30 + a};
+  }
+
+  if (a === c) {
+    return {name:b + "の目", rank:30 + b};
+  }
+
+  // 役なし
+  return {name:"目なし", rank:-1};
+}
+
+// サイコロを回転させる
+function animateDice(values) {
+
+  const rotations = {
+    1:[0,0,0],
+    2:[-90,0,0],
+    3:[0,0,90],
+    4:[0,0,-90],
+    5:[90,0,0],
+    6:[180,0,0]
+  };
+
+  dice.forEach((die,i) => {
+
+    const base = rotations[values[i]];
+
+    const current = die.getAttribute("rotation");
+
+    const x = base[0] +
+      360 * (Math.floor(current.x / 360) + 2 +
+      Math.floor(Math.random() * 2));
+
+    const y = base[1] +
+      360 * (Math.floor(current.y / 360) + 2);
+
+    const z = base[2] +
+      360 * (Math.floor(current.z / 360) + 2);
+
+    die.setAttribute("animation", {
+      property:"rotation",
+      to:`${x} ${y} ${z}`,
+      dur:1100,
+      easing:"easeOutCubic"
+    });
+  });
+}
+
+// プレイヤーが振る
+function rollPlayer() {
+
+  if (phase !== "player" || rolling) return;
+
+  rolling = true;
+  playerTry++;
+
+  const values = randomDice();
+
+  animateDice(values);
+
+  const hand = judge(values);
+
+  result.innerText =
+    "あなたの出目：" + values.join("・") +
+    "\n役：" + hand.name +
+    "（" + playerTry + "回目）";
+
+  status.innerText = "あなたのターン！";
+
+  setTimeout(() => {
+
+    rolling = false;
+
+    // 役ができた場合
+    if (hand.rank >= 0) {
+
+      playerHand = hand;
+
+      status.innerText = "あなたの役が決定！";
+      result.innerText += "\nCPUの番です！";
+
+      startCPU();
+
+    } else if (playerTry < 3) {
+
+      status.innerText = "役なし！もう一度！";
+      rollButton.disabled = false;
+
+    } else {
+
+      playerHand = hand;
+
+      status.innerText = "3回とも役なし！";
+      startCPU();
+    }
+
+  },1200);
+
+  rollButton.disabled = true;
+}
+
+// CPUのターン
+function startCPU() {
+
+  phase = "cpu";
+  rolling = true;
+  rollButton.disabled = true;
+
+  setTimeout(rollCPU,1000);
+}
+
+// CPUが自動で振る
+function rollCPU() {
+
+  cpuTry++;
+
+  const values = randomDice();
+
+  animateDice(values);
+
+  const hand = judge(values);
+
+  result.innerText =
+    "あなた：" + playerHand.name +
+    "\nCPUの出目：" + values.join("・") +
+    "\nCPUの役：" + hand.name +
+    "（" + cpuTry + "回目）";
+
+  setTimeout(() => {
+
+    if (hand.rank >= 0) {
+
+      cpuHand = hand;
+      finishGame();
+
+    } else if (cpuTry < 3) {
+
+      status.innerText = "CPUは役なし！もう一度振ります！";
+
+      setTimeout(rollCPU,700);
+
+    } else {
+
+      cpuHand = hand;
+      finishGame();
+    }
+
+  },1200);
+}
+
+// 勝敗判定
+function finishGame() {
+
+  rolling = false;
+  phase = "end";
+
+  let message = "";
+
+  if (playerHand.rank > cpuHand.rank) {
+
+    message = "🎉 あなたの勝ち！";
+    playerWins++;
+
+  } else if (playerHand.rank < cpuHand.rank) {
+
+    message = "CPUの勝ち！";
+
+    cpuWins++;
+
+  } else {
+
+    message = "引き分け！";
+  }
+
+  status.innerText = message;
+
+  result.innerText =
+    "あなた：" + playerHand.name +
+    "\nCPU：" + cpuHand.name;
+
+  score.innerText =
+    "あなた " + playerWins + "勝　-　CPU " +
+    cpuWins + "勝";
+
+  nextButton.style.display = "inline-block";
+  rollButton.style.display = "none";
+}
+
+// 次の勝負
+function nextGame() {
+
+  playerTry = 0;
+  cpuTry = 0;
+
+  playerHand = null;
+  cpuHand = null;
+
+  phase = "player";
+  rolling = false;
+
+  status.innerText = "あなたの番です！";
+
+  result.innerText =
+    "サイコロをクリックして振ろう！";
+
+  rollButton.style.display = "inline-block";
+  rollButton.disabled = false;
+
+  nextButton.style.display = "none";
+}
+
+// サイコロをクリックしても振れる
+document.querySelectorAll(".die").forEach(box => {
+  box.addEventListener("click", () => {
+    if (phase === "player") {
+      rollPlayer();
+    }
+  });
+});
+
+</script>
+
+</body>
+</html>
